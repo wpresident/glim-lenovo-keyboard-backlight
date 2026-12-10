@@ -19,6 +19,7 @@ On some Lenovo laptops the keyboard backlight doesn't stay the way you set it: X
 - Follows Windows' **dark mode** and display scaling
 - **Check for updates** on request (never on its own)
 - Built-in **self-test** and log, and **Report this laptop**: a ready report for GitHub that helps add new models
+- Optional **Debug logging** and a diagnostic ZIP you can attach to an issue
 - English, Русский, 中文
 - One portable exe: no installer, no telemetry
 
@@ -58,25 +59,29 @@ Glim then lives in the tray. Closing the window hides it; use **Exit** in the tr
 | Run at Windows startup | off | Starts `Glim.exe` from its folder at sign-in (not available for a file in Downloads or a temporary folder). If you move `Glim.exe`, start it from the new place, tick the box and click **Apply** |
 | Force re-apply after sleep/hibernation | off | Re-applies the mode after every wake. Enable only if the backlight still turns on by itself after waking |
 | Keep manual changes (Fn+Space) until restart | on | A mode you set with Fn+Space stays until restart instead of being overwritten |
+| Debug logging | off | Tray menu toggle; records detailed driver, display and power events for a diagnostic report |
 | Language | English | English / Русский / 中文 |
 
 ### Updating
 Click **Check for updates** (in the window or the tray menu). If there is a newer release, Glim opens its page. Exit Glim from the tray menu, save the new `Glim.exe` over the old one and start it: settings and autostart are kept.
 
 ### Report your laptop
-In Glim: tray menu → **Report this laptop…**. Glim runs the self-test (the keyboard light goes through its modes for a moment) and opens a [report form](../../issues/new/choose) on GitHub in its interface language, with the report filled in (if a field comes up empty, press Ctrl+V there: the report is copied too): the laptop model, Windows version, what the Lenovo driver answers, the self-test and the last lines of the log (your user name is removed). Nothing is published until you submit the form, and you can edit everything there; you also answer a few questions (for example, whether the backlight still changes after hibernation). No GitHub account? Choose **Copy the report** and post it anywhere. Glim also offers this after a self-test that fails while a Lenovo driver answers, or on a kind of laptop nobody has confirmed yet.
+In Glim: tray menu → **Report this laptop…**. Glim runs the self-test (the keyboard light goes through its modes for a moment), creates `Glim-diagnostics-….zip` in **Downloads**, selects it in Explorer and opens a [report form](../../issues/new/choose) in the interface language. Drag the ZIP into **Anything else** on the form. The ZIP contains the report, self-test and logs, with your user name removed. The report is copied too: if its field comes up empty, press Ctrl+V there. You answer a few questions, can edit everything and submit the form yourself; nothing is published before that.
+
+Investigating a problem? First enable **Debug logging** in the tray menu, reproduce the problem once, then choose **Report this laptop…**. Turn debug logging off afterwards. It records detailed driver calls, display transitions, power notifications, timers and mode decisions. No GitHub account? Choose **Copy the report** and post it together with the ZIP anywhere. Glim also offers a report after a self-test that fails while a Lenovo driver answers, or on a kind of laptop nobody has confirmed yet.
 
 ### Command line
 ```
 Glim.exe /selftest [/quiet]    run the self-test (saved to selftest.txt; exit code 0 = OK, 1 = problems)
 Glim.exe /autostart on|off     turn autostart on or off (exit code 1 = autostart wasn't turned on)
+Glim.exe /debug on|off         turn persistent debug logging on or off (for the running copy, use the tray toggle)
 ```
 Glim is a windowed program, so to see the exit code in a command prompt start it with `start /wait Glim.exe /selftest /quiet`, then `echo %errorlevel%`.
 
 ### Files
 - Settings: `HKCU\Software\Glim`
 - Autostart: value `Glim` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-- Log and self-test report: `%LOCALAPPDATA%\Glim\`
+- Log, optional debug log and self-test report: `%LOCALAPPDATA%\Glim\`
 
 ### Uninstall
 Untick **Run at Windows startup** → **Apply**, choose **Exit** in the tray menu, then delete `Glim.exe`, `%LOCALAPPDATA%\Glim` and `HKCU\Software\Glim`.
@@ -99,7 +104,7 @@ Every push is also built by [GitHub Actions](.github/workflows/build.yml).
 - Not affiliated with Lenovo. Use at your own risk.
 
 ## Privacy
-Glim sends nothing anywhere. It connects to the internet (GitHub) only when you click **Check for updates**. **Report this laptop** only opens a form in your browser (or copies the report); you decide whether to submit it.
+Glim sends nothing anywhere. It connects to the internet (GitHub) only when you click **Check for updates**. **Report this laptop** only creates a local diagnostic ZIP and opens a form in your browser (or copies the report); you decide whether to attach the ZIP and submit it.
 
 ## License
 [MIT](LICENSE)

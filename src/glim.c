@@ -50,7 +50,7 @@
 
 enum { ID_R0 = 100, ID_R1, ID_R2, ID_R3, ID_AUTOSTART, ID_ONWAKE, ID_APPLY, ID_HIDE, ID_STATUS, ID_TEST,
        ID_GROUP, ID_LANGLBL, ID_LANG, ID_RESPECT, ID_ABOUT, ID_UPDATE,
-       ID_TRAY_OPEN = 200, ID_TRAY_OFF, ID_TRAY_LOW, ID_TRAY_HIGH, ID_TRAY_AUTO, ID_TRAY_EXIT = 205, ID_TRAY_RESTORE, ID_TRAY_ABOUT, ID_TRAY_UPDATE, ID_TRAY_REPORT,
+       ID_TRAY_OPEN = 200, ID_TRAY_OFF, ID_TRAY_LOW, ID_TRAY_HIGH, ID_TRAY_AUTO, ID_TRAY_EXIT = 205, ID_TRAY_RESTORE, ID_TRAY_ABOUT, ID_TRAY_UPDATE, ID_TRAY_REPORT, ID_TRAY_DEBUG,
        T_START1 = 300, T_START2, T_START3, T_WAKE, T_POLL, T_TRAY };
 
 /* ---------- DLLs that are not KnownDLLs: loaded from System32 only, never from the exe's folder ----------
@@ -129,7 +129,8 @@ enum { S_MODE0, S_MODE1, S_MODE2, S_MODE3, S_GROUP, S_AUTOSTART, S_ONWAKE, S_TES
        S_UPD_BUTTON, S_UPD_CHECKING, S_UPD_TITLE, S_UPD_LATEST, S_UPD_ASK, S_UPD_FAIL, S_UPD_E_NET, S_UPD_E_FORMAT,
        S_UPD_E_LIMIT, S_UPD_E_NOFILE, S_AUTO_GONE, S_AUTO_OLDER, S_AUTO_TEMP, S_E_NOMODE, S_T_RAW, S_T_NOMODE, S_E_REFUSED, S_T_NOEFFECT,
        S_TRAY_REPORT, S_REP_TITLE, S_REP_FAIL_MAIN, S_REP_FAIL_TEXT, S_REP_NEW_MAIN, S_REP_NEW_TEXT, S_REP_ASK_MAIN, S_REP_ASK_TEXT,
-       S_REP_OPEN, S_REP_COPY, S_REP_LATER, S_REP_DETAILS, S_REP_FOOT, S_REP_COPIED, S_REP_QUESTIONS, S_REP_COPYFAIL, S_REP_NOBROWSER, S_COUNT };
+       S_REP_OPEN, S_REP_COPY, S_REP_LATER, S_REP_DETAILS, S_REP_FOOT, S_REP_COPIED, S_REP_QUESTIONS, S_REP_COPYFAIL, S_REP_NOBROWSER,
+       S_DEBUG, S_DEBUG_ON, S_DEBUG_OFF, S_REP_PACKAGE_FAIL, S_COUNT };
 
 static const wchar_t *STR[L_COUNT][S_COUNT] = {
  { /* English */
@@ -170,14 +171,16 @@ static const wchar_t *STR[L_COUNT][S_COUNT] = {
   L"Nobody has confirmed Glim on this kind of laptop yet. A short report helps the next owners of this model.",
   L"Report this laptop",
   L"Tell us how Glim works on this laptop: reports help add new models and fix problems, for example after hibernation.",
-  L"Open the report form on GitHub\nYour browser opens the form. The report is copied too: if its field is empty, press Ctrl+V there. Then answer a few questions and send it (a GitHub account is needed).",
-  L"Copy the report\nPaste it wherever you like: a GitHub issue, Reddit, a forum or an e-mail.",
+  L"Open the report form on GitHub\nGlim creates a diagnostic ZIP in Downloads and selects it in Explorer: drag it into the issue. The report is copied too: if its field is empty, press Ctrl+V. Then answer a few questions and submit (a GitHub account is needed).",
+  L"Copy the report\nGlim also creates a diagnostic ZIP in Downloads and selects it. Paste the report and attach the ZIP wherever you like: a GitHub issue, Reddit, a forum or an e-mail.",
   L"Not now", L"Self-test details",
   L"Nothing is published until you submit it on GitHub, and you can edit everything there. Your user name is removed from file paths.",
   L"The report is copied. Paste it into a GitHub issue, a Reddit post or a forum — wherever you like.",
   L"Does Glim keep your backlight mode? Does the backlight still change by itself — after a restart, sleep, hibernation or when the screen turns off?",
   L"Couldn't copy the report: another program is using the clipboard. Try again in a moment.",
-  L"Couldn't open the browser. The report is copied instead: open %ls and paste it there." },
+  L"Couldn't open the browser. The report is copied instead: open %ls and paste it there.",
+  L"Debug logging", L"Debug logging is on. Reproduce the problem, then choose Report this laptop. Turn debug logging off afterwards.",
+  L"Debug logging is off.", L"Couldn't create the diagnostic ZIP. The report is copied: paste it into the GitHub issue instead." },
  { /* Russian */
   L"Выключена", L"Слабая", L"Яркая", L"Авто", L"Режим подсветки", L"Запускать вместе с Windows",
   L"Принудительно применять после сна/гибернации", L"Самотест", L"Применить", L"Скрыть", L"Язык:",
@@ -216,14 +219,16 @@ static const wchar_t *STR[L_COUNT][S_COUNT] = {
   L"На таких ноутбуках работу Glim ещё никто не подтвердил. Короткий отчёт поможет следующим владельцам этой модели.",
   L"Сообщить о ноутбуке",
   L"Расскажите, как Glim работает на этом ноутбуке: отчёты помогают добавлять новые модели и исправлять ошибки, например после гибернации.",
-  L"Открыть форму отчёта на GitHub\nВ браузере откроется форма. Отчёт заодно скопирован: если его поле пустое, нажмите там Ctrl+V. Потом ответьте на пару вопросов и отправьте (нужен аккаунт GitHub).",
-  L"Скопировать отчёт\nВставьте его куда удобно: в GitHub, на Reddit, на форум или в письмо.",
+  L"Открыть форму отчёта на GitHub\nGlim создаст ZIP с диагностикой в «Загрузках» и выделит его в Проводнике: перетащите его в issue. Отчёт также скопирован: если его поле пустое, нажмите Ctrl+V. Затем ответьте на вопросы и отправьте (нужен аккаунт GitHub).",
+  L"Скопировать отчёт\nGlim также создаст ZIP с диагностикой в «Загрузках» и выделит его. Вставьте отчёт и приложите ZIP куда удобно: в GitHub, на Reddit, на форум или в письмо.",
   L"Не сейчас", L"Подробности самотеста",
   L"Ничего не публикуется, пока вы сами не отправите отчёт на GitHub, а там всё можно поправить. Имя пользователя из путей к файлам убрано.",
   L"Отчёт скопирован. Вставьте его в GitHub, на Reddit или на форум — куда удобно.",
   L"Держит ли Glim ваш режим подсветки? Меняется ли подсветка сама — после перезагрузки, сна, гибернации или выключения экрана?",
   L"Не удалось скопировать отчёт: буфер обмена занят другой программой. Попробуйте ещё раз чуть позже.",
-  L"Не удалось открыть браузер. Отчёт скопирован: откройте %ls и вставьте его туда." },
+  L"Не удалось открыть браузер. Отчёт скопирован: откройте %ls и вставьте его туда.",
+  L"Диагностический журнал", L"Диагностический журнал включён. Воспроизведите проблему и выберите «Сообщить о ноутбуке». После этого журнал можно выключить.",
+  L"Диагностический журнал выключен.", L"Не удалось создать ZIP с диагностикой. Отчёт скопирован: вставьте его в issue на GitHub." },
  { /* Chinese */
   L"关闭", L"低亮", L"高亮", L"自动", L"键盘背光模式", L"开机时自动启动",
   L"睡眠/休眠后强制重新应用", L"自检", L"应用", L"隐藏", L"语言：",
@@ -262,14 +267,16 @@ static const wchar_t *STR[L_COUNT][S_COUNT] = {
   L"还没有人确认 Glim 在这类笔记本上能正常工作。一份简短的报告能帮助此机型的其他用户。",
   L"报告此笔记本",
   L"告诉我们 Glim 在此笔记本上的表现：报告能帮助我们添加新机型、修复问题（例如休眠后的问题）。",
-  L"在 GitHub 上打开报告表单\n浏览器会打开表单。报告也已复制：如果报告栏是空的，请在那里按 Ctrl+V。然后回答几个问题并提交（需要 GitHub 账号）。",
-  L"复制报告\n可以粘贴到任何地方：GitHub、Reddit、论坛或邮件。",
+  L"在 GitHub 上打开报告表单\nGlim 会在“下载”中创建诊断 ZIP 并在资源管理器中选中它：请将它拖入问题中。报告也已复制：如果报告栏为空，请按 Ctrl+V。然后回答几个问题并提交（需要 GitHub 账号）。",
+  L"复制报告\nGlim 还会在“下载”中创建诊断 ZIP 并选中它。您可以粘贴报告并附加 ZIP：GitHub、Reddit、论坛或邮件。",
   L"以后再说", L"自检详情",
   L"在您于 GitHub 上提交之前不会发布任何内容，您可以在那里修改全部内容。文件路径中的用户名已被移除。",
   L"报告已复制。可以粘贴到 GitHub、Reddit 或论坛——任何您想发的地方。",
   L"Glim 能保持您的背光模式吗？背光是否仍会自行改变——在重启、睡眠、休眠或屏幕关闭之后？",
   L"无法复制报告：剪贴板正被其他程序占用。请稍后再试。",
-  L"无法打开浏览器。报告已复制：请打开 %ls 并粘贴到那里。" }
+  L"无法打开浏览器。报告已复制：请打开 %ls 并粘贴到那里。",
+  L"调试日志", L"调试日志已开启。请重现问题，然后选择“报告此笔记本”。完成后可关闭调试日志。",
+  L"调试日志已关闭。", L"无法创建诊断 ZIP。报告已复制：请改为将其粘贴到 GitHub 问题中。" }
 };
 static const wchar_t *LANG_NAMES[L_COUNT] = { L"English", L"Русский", L"中文" };
 static const wchar_t *LOG_MODE[4] = { L"off", L"low", L"high", L"auto" };
@@ -309,7 +316,7 @@ static int eff_mode(void) { return (g_respect && g_override >= 0) ? g_override :
 static UINT ms(UINT v) { return v / (UINT)g_scale ? v / (UINT)g_scale : 1; }
 static wchar_t g_dir[MAX_PATH];
 static DWORD g_lastErr = 0;
-static int g_quiet = 0, g_failNotified = 0;
+static int g_quiet = 0, g_failNotified = 0, g_debug = 0;
 static int g_startRetrying = 0;  /* sign-in: the driver may not be ready yet - a failure is shown only if the last retry fails */
 
 #define T(id) STR[g_lang][id]
@@ -319,6 +326,9 @@ static int S(int v) { return MulDiv(v, g_dpi, 96); }
 /* ---------- log ---------- */
 static void init_dir(void) {
     wchar_t *p = NULL;
+#ifdef GLIM_TEST_BUILD
+    if (GetEnvironmentVariableW(L"GLIM_TEST_DIR", g_dir, MAX_PATH)) { CreateDirectoryW(g_dir, NULL); return; }
+#endif
     if (SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &p))) swprintf(g_dir, MAX_PATH, L"%ls\\Glim", p);
     else wcscpy(g_dir, L".");
     CoTaskMemFree(p);  /* also after a failure, per the docs; NULL is fine */
@@ -336,6 +346,23 @@ static void klog(const wchar_t *fmt, ...) {
     HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f != INVALID_HANDLE_VALUE) {
         char u8[2048]; int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, u8, sizeof u8, NULL, NULL);  /* UTF-8: up to 3 bytes per UTF-16 unit */
+        DWORD w; if (n > 1) WriteFile(f, u8, (DWORD)(n - 1), &w, NULL); CloseHandle(f);
+    }
+}
+/* Verbose diagnostics are opt-in and go to a separate file, so normal runs stay small. */
+static void dlog(const wchar_t *fmt, ...) {
+    if (!g_debug) return;
+    wchar_t path[MAX_PATH], line[1024], msg[768]; SYSTEMTIME t; GetLocalTime(&t);
+    va_list ap; va_start(ap, fmt); vswprintf(msg, 768, fmt, ap); va_end(ap); msg[767] = 0;
+    swprintf(path, MAX_PATH, L"%ls\\debug.txt", g_dir);
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, &fa) && fa.nFileSizeLow > 512 * 1024) {
+        wchar_t old[MAX_PATH]; swprintf(old, MAX_PATH, L"%ls\\debug.old.txt", g_dir); MoveFileExW(path, old, MOVEFILE_REPLACE_EXISTING);
+    }
+    swprintf(line, 1024, L"%04d-%02d-%02d %02d:%02d:%02d.%03d  %ls\r\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, msg);
+    HANDLE f = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        char u8[4096]; int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, u8, sizeof u8, NULL, NULL);
         DWORD w; if (n > 1) WriteFile(f, u8, (DWORD)(n - 1), &w, NULL); CloseHandle(f);
     }
 }
@@ -411,20 +438,25 @@ static int fake_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {
 }
 
 static HANDLE dev_open(int drv) {
+    HANDLE h;
     if (g_fake[0]) {
         if (!fake_has(drv) || GetFileAttributesW(g_fake) == INVALID_FILE_ATTRIBUTES) {
-            SetLastError(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE_VALUE;
-        }
-        return FAKE_HANDLE(drv);
-    }
-    return CreateFileW(DRV_DEV[drv], GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            SetLastError(ERROR_FILE_NOT_FOUND); h = INVALID_HANDLE_VALUE;
+        } else h = FAKE_HANDLE(drv);
+    } else h = CreateFileW(DRV_DEV[drv], GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    dlog(L"driver open: %ls, success=%d, error=%lu", DRV_NAME[drv], h != INVALID_HANDLE_VALUE, h == INVALID_HANDLE_VALUE ? GetLastError() : 0);
+    return h;
 }
 static void dev_close(HANDLE h) { if (!g_fake[0]) CloseHandle(h); }
 static int dev_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {  /* 1 = answered (*out); 0 = failed (g_lastErr) */
-    unsigned char b[8] = {0}; DWORD len = 0;
-    if (g_fake[0]) { if (fake_ioctl(h, code, in, out)) return 1; g_lastErr = GetLastError(); return 0; }
-    if (!DeviceIoControl(h, code, &in, sizeof in, b, 4, &len, NULL)) { g_lastErr = GetLastError(); return 0; }
-    *out = b[0] | (b[1] << 8) | (b[2] << 16) | ((DWORD)b[3] << 24); return 1;
+    unsigned char b[8] = {0}; DWORD len = 0; ULONGLONG started = GetTickCount64(); int ok = 0;
+    *out = 0;
+    if (g_fake[0]) { ok = fake_ioctl(h, code, in, out); if (!ok) g_lastErr = GetLastError(); }
+    else if (!DeviceIoControl(h, code, &in, sizeof in, b, 4, &len, NULL)) g_lastErr = GetLastError();
+    else { *out = b[0] | (b[1] << 8) | (b[2] << 16) | ((DWORD)b[3] << 24); ok = 1; }
+    dlog(L"ioctl: handle=%p, code=0x%08lX, in=0x%08lX, out=0x%08lX, ok=%d, error=%lu, bytes=%lu, time=%llu ms",
+         h, code, in, *out, ok, ok ? 0 : g_lastErr, len, (unsigned long long)(GetTickCount64() - started));
+    return ok;
 }
 
 /* an answer Glim doesn't understand: logged once per value */
@@ -496,12 +528,15 @@ static int backlight(int set_level) {
                 klog(L"driver: %ls, %ls, modes off..%ls", DRV_NAME[d], g_raw, LOG_MODE[maxl]);
             g_drv = d; g_maxLevel = maxl; g_drvNew = unconfirmed;
             if (r == -4) g_lastErr = ERROR_NOT_SUPPORTED;
+            dlog(L"backlight: driver=%ls, set=%d, result=%d, error=%lu, raw=%ls", DRV_NAME[d], set_level, r, g_lastErr, g_raw);
             return r;
         }
         if (res != -3) { res = -2; err = g_lastErr; }  /* it's there, but no backlight: say that rather than "missing" */
         if (d == g_drv) break;
     }
-    g_lastErr = err; return res;
+    g_lastErr = err;
+    dlog(L"backlight: set=%d, result=%d, error=%lu, raw=%ls", set_level, res, g_lastErr, g_raw);
+    return res;
 }
 static const wchar_t *err_text(int r) {
     return r == -1 ? T(S_E_MISSING) : r == -3 ? T(S_E_DENIED) : r == -4 ? T(S_E_NOMODE) : r == -5 ? T(S_E_REFUSED) : T(S_E_UNSUP);
@@ -519,6 +554,7 @@ static void load_settings(void) {
         if (reg_dword(k, L"OnWake", &v)) g_onwake = v ? 1 : 0;
         if (reg_dword(k, L"Lang", &v) && v < L_COUNT) g_lang = v;
         if (reg_dword(k, L"RespectManual", &v)) g_respect = v ? 1 : 0;
+        if (reg_dword(k, L"Debug", &v)) g_debug = v ? 1 : 0;
         RegCloseKey(k);
     }
 }
@@ -529,6 +565,7 @@ static void save_settings(void) {
         RegSetValueExW(k, L"OnWake", 0, REG_DWORD, (BYTE*)&g_onwake, sizeof g_onwake);
         RegSetValueExW(k, L"Lang", 0, REG_DWORD, (BYTE*)&g_lang, sizeof g_lang);
         RegSetValueExW(k, L"RespectManual", 0, REG_DWORD, (BYTE*)&g_respect, sizeof g_respect);
+        RegSetValueExW(k, L"Debug", 0, REG_DWORD, (BYTE*)&g_debug, sizeof g_debug);
         RegCloseKey(k);
     }
 }
@@ -1047,6 +1084,7 @@ static void tray_menu(void) {
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING | (g_updBusy ? MF_GRAYED : 0), ID_TRAY_UPDATE, T(S_UPD_BUTTON));
     AppendMenuW(m, MF_STRING, ID_TRAY_REPORT, T(S_TRAY_REPORT));
+    AppendMenuW(m, MF_STRING | (g_debug ? MF_CHECKED : 0), ID_TRAY_DEBUG, T(S_DEBUG));
     AppendMenuW(m, MF_STRING, ID_TRAY_ABOUT, T(S_ABOUT));
     AppendMenuW(m, MF_STRING, ID_TRAY_EXIT, T(S_EXIT));
     SetMenuDefaultItem(m, ID_TRAY_OPEN, FALSE);
@@ -1067,9 +1105,10 @@ static void check_driver_dialog(void) {
 
 /* ---------- laptop reports ----------
    After a self-test the user may send a report so new models can be added: Glim fills in a GitHub issue form (in
-   the UI language; the report itself is English, for the maintainer) and opens it in the browser, or copies the
-   report to the clipboard. Glim sends nothing itself. Asked after a self-test whose backlight part failed while a
-   Lenovo driver answered, or that passed on a driver kind nobody has confirmed yet; always from the tray item. */
+   the UI language; the report itself is English), creates a local ZIP with sanitized logs and opens it in Explorer
+   and the form in the browser, or copies the report to the clipboard. Glim sends nothing itself. Asked after a
+   self-test whose backlight part failed while a Lenovo driver answered, or that passed on a driver kind nobody has
+   confirmed yet; always from the tray item. */
 enum { REP_NONE, REP_FAIL, REP_NEW, REP_ASK };
 static wchar_t g_stSum[600];  /* the last self-test in English, for the report */
 static int g_repTest = 0;     /* test builds only (GLIM_FAKE + GLIM_REPORT_AUTO=open/copy/later): no dialog */
@@ -1174,12 +1213,12 @@ static void build_report(wchar_t *out, size_t n, int loglines) {  /* English, '\
         L"Laptop: %ls | maker \"%ls\", version \"%ls\", family \"%ls\", product \"%ls\", BIOS \"%ls\"\n"
         L"Driver: %ls\n"
         L"Self-test: %ls\n"
-        L"Settings: mode %ls, keep manual changes (Fn+Space) %ls, force re-apply after sleep %ls, autostart %ls\n"
+        L"Settings: mode %ls, keep manual changes (Fn+Space) %ls, force re-apply after sleep %ls, autostart %ls, debug logging %ls\n"
         L"Log, last lines (user folder hidden):\n%ls",
         APP_VERSION, win, LANG_CODE[g_lang],
         model, maker, ver, fam, prod, bios, drv,
         g_stSum[0] ? g_stSum : L"not run", LOG_MODE[g_mode < 4 ? g_mode : 0], g_respect ? L"on" : L"off", g_onwake ? L"on" : L"off",
-        run_target(auto_) ? L"on" : L"off", tail);
+        run_target(auto_) ? L"on" : L"off", g_debug ? L"on" : L"off", tail);
 }
 static void url_add(wchar_t *url, size_t n, const wchar_t *s) {  /* percent-encoded UTF-8 */
     static char u8[24000]; static const char HEX[] = "0123456789ABCDEF";
@@ -1207,6 +1246,7 @@ static void report_url(wchar_t *url, size_t n) {
     }
 }
 static int copy_text(const wchar_t *t) {
+    if (g_repTest) return 1;
     size_t n = (wcslen(t) + 1) * sizeof(wchar_t);
     HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, n); void *m; int ok = 0, opened = 0;
     if (!g || !(m = GlobalLock(g))) { if (g) GlobalFree(g); return 0; }
@@ -1225,8 +1265,15 @@ static int copy_crlf(const wchar_t *t, size_t *len) {  /* Windows line ends for 
     crlf[o] = 0; *len = o;
     return copy_text(crlf);
 }
+static int create_report_package(wchar_t *out);
+static void show_report_package(const wchar_t *path);
 static void report_copy(int nobrowser) {  /* nobrowser: the form couldn't be opened, say where to paste it */
     static wchar_t rep[12000], t[16000]; wchar_t model[300]; size_t o;
+    if (!nobrowser) {
+        wchar_t package[MAX_PATH];
+        if (create_report_package(package)) { if (!g_repTest) show_report_package(package); }
+        else if (!g_repTest) say_box(T(S_REP_PACKAGE_FAIL), MB_ICONWARNING);
+    }
     laptop_model(model, 300); build_report(rep, 12000, 60);
     swprintf(t, 16000, L"Glim laptop report: %ls\n%ls/issues/new/choose\n\n%ls\n\n%ls", model, APP_URL, T(S_REP_QUESTIONS), rep);
     int ok = copy_crlf(t, &o);
@@ -1238,14 +1285,121 @@ static void report_copy(int nobrowser) {  /* nobrowser: the form couldn't be ope
     else swprintf(msg, 700, L"%ls", T(S_REP_COPIED));
     MessageBoxW(g_wnd && IsWindowVisible(g_wnd) ? g_wnd : NULL, msg, T(S_REP_TITLE), MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
 }
+/* A small uncompressed ZIP writer: one portable exe, no archiver or PowerShell dependency. */
+typedef struct { const char *name; DWORD crc, size, offset; } zip_entry_t;
+typedef struct { HANDLE file; DWORD offset; WORD time, date; int count; zip_entry_t entries[4]; } zip_t;
+static int zip_bytes(zip_t *z, const void *p, DWORD n) {
+    DWORD w = 0;
+    if (!WriteFile(z->file, p, n, &w, NULL) || w != n) return 0;
+    z->offset += n; return 1;
+}
+static int zip_u16(zip_t *z, WORD v) { BYTE b[2] = { (BYTE)v, (BYTE)(v >> 8) }; return zip_bytes(z, b, 2); }
+static int zip_u32(zip_t *z, DWORD v) { BYTE b[4] = { (BYTE)v, (BYTE)(v >> 8), (BYTE)(v >> 16), (BYTE)(v >> 24) }; return zip_bytes(z, b, 4); }
+static DWORD zip_crc32(const BYTE *p, DWORD n) {
+    DWORD c = 0xFFFFFFFFu;
+    for (DWORD i = 0; i < n; i++) {
+        c ^= p[i];
+        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (DWORD)-(int)(c & 1));
+    }
+    return ~c;
+}
+static int zip_add_text(zip_t *z, const char *name, const wchar_t *text) {
+    if (z->count >= 4) return 0;
+    int bytes = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
+    if (bytes < 1) return 0;
+    BYTE *data = malloc((size_t)bytes);
+    if (!data) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, text, -1, (char*)data, bytes, NULL, NULL);
+    DWORD size = (DWORD)bytes - 1, nameLen = (DWORD)strlen(name);
+    zip_entry_t *e = &z->entries[z->count++];
+    e->name = name; e->size = size; e->crc = zip_crc32(data, size); e->offset = z->offset;
+    int ok = zip_u32(z, 0x04034B50) && zip_u16(z, 20) && zip_u16(z, 0x0800) && zip_u16(z, 0) &&
+             zip_u16(z, z->time) && zip_u16(z, z->date) && zip_u32(z, e->crc) && zip_u32(z, size) && zip_u32(z, size) &&
+             zip_u16(z, (WORD)nameLen) && zip_u16(z, 0) && zip_bytes(z, name, nameLen) && (!size || zip_bytes(z, data, size));
+    free(data); return ok;
+}
+static int zip_add_log(zip_t *z, const char *name, const wchar_t *path) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 1;  /* an absent optional log isn't a package failure */
+    LARGE_INTEGER sz;
+    if (!GetFileSizeEx(f, &sz) || sz.QuadPart <= 0) { CloseHandle(f); return 1; }
+    const DWORD cap = 256 * 1024;
+    DWORD want = sz.QuadPart > cap ? cap : (DWORD)sz.QuadPart;
+    if (sz.QuadPart > cap) { LARGE_INTEGER pos; pos.QuadPart = sz.QuadPart - cap; SetFilePointerEx(f, pos, NULL, FILE_BEGIN); }
+    char *raw = malloc((size_t)want + 1);
+    if (!raw) { CloseHandle(f); return 0; }
+    DWORD got = 0; int ok = ReadFile(f, raw, want, &got, NULL); CloseHandle(f);
+    if (!ok) { free(raw); return 0; }
+    raw[got] = 0;
+    char *start = raw;
+    if (sz.QuadPart > cap) {  /* discard the first partial UTF-8 line */
+        char *nl = strchr(raw, '\n'); if (nl) start = nl + 1; else start = raw + got;
+    }
+    int wn = MultiByteToWideChar(CP_UTF8, 0, start, -1, NULL, 0);
+    wchar_t *text = wn > 0 ? malloc((size_t)wn * sizeof(wchar_t)) : NULL;
+    if (text && MultiByteToWideChar(CP_UTF8, 0, start, -1, text, wn) > 0) {
+        hide_user_dir(text, (size_t)wn);
+        ok = zip_add_text(z, name, text);
+    } else ok = 0;
+    free(text); free(raw); return ok;
+}
+static int zip_finish(zip_t *z) {
+    DWORD central = z->offset;
+    for (int i = 0; i < z->count; i++) {
+        zip_entry_t *e = &z->entries[i]; DWORD nameLen = (DWORD)strlen(e->name);
+        if (!(zip_u32(z, 0x02014B50) && zip_u16(z, 20) && zip_u16(z, 20) && zip_u16(z, 0x0800) && zip_u16(z, 0) &&
+              zip_u16(z, z->time) && zip_u16(z, z->date) && zip_u32(z, e->crc) && zip_u32(z, e->size) && zip_u32(z, e->size) &&
+              zip_u16(z, (WORD)nameLen) && zip_u16(z, 0) && zip_u16(z, 0) && zip_u16(z, 0) && zip_u16(z, 0) &&
+              zip_u32(z, 0) && zip_u32(z, e->offset) && zip_bytes(z, e->name, nameLen))) return 0;
+    }
+    return zip_u32(z, 0x06054B50) && zip_u16(z, 0) && zip_u16(z, 0) && zip_u16(z, (WORD)z->count) && zip_u16(z, (WORD)z->count) &&
+           zip_u32(z, z->offset - central) && zip_u32(z, central) && zip_u16(z, 0);
+}
+static int create_report_package(wchar_t *out) {
+    wchar_t folder[MAX_PATH], path[MAX_PATH], file[MAX_PATH];
+    wchar_t *downloads = NULL;
+    if (SUCCEEDED(SHGetKnownFolderPath(&FOLDERID_Downloads, 0, NULL, &downloads)) && downloads && downloads[0])
+        wcsncpy(folder, downloads, MAX_PATH - 1), folder[MAX_PATH - 1] = 0;
+    else wcscpy(folder, g_dir);
+    CoTaskMemFree(downloads);
+    if (g_repTest && GetEnvironmentVariableW(L"GLIM_PACKAGE_DIR", path, MAX_PATH)) { wcscpy(folder, path); }
+    SYSTEMTIME t; GetLocalTime(&t);
+    zip_t z; ZeroMemory(&z, sizeof z); z.file = INVALID_HANDLE_VALUE;
+    z.time = (WORD)((t.wHour << 11) | (t.wMinute << 5) | (t.wSecond / 2));
+    z.date = (WORD)(((t.wYear > 1980 ? t.wYear - 1980 : 0) << 9) | (t.wMonth << 5) | t.wDay);
+    for (int suffix = 0; suffix < 100 && z.file == INVALID_HANDLE_VALUE; suffix++) {
+        if (suffix) swprintf(path, MAX_PATH, L"%ls\\Glim-diagnostics-%04d%02d%02d-%02d%02d%02d-%d.zip", folder, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, suffix);
+        else swprintf(path, MAX_PATH, L"%ls\\Glim-diagnostics-%04d%02d%02d-%02d%02d%02d.zip", folder, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        z.file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
+    if (z.file == INVALID_HANDLE_VALUE) return 0;
+    static wchar_t report[12000]; build_report(report, 12000, 60);
+    int ok = zip_add_text(&z, "report.txt", report);
+    if (ok) { swprintf(file, MAX_PATH, L"%ls\\selftest.txt", g_dir); ok = zip_add_log(&z, "selftest.txt", file); }
+    if (ok) { swprintf(file, MAX_PATH, L"%ls\\debug.txt", g_dir); ok = zip_add_log(&z, "debug.txt", file); }
+    if (ok) { swprintf(file, MAX_PATH, L"%ls\\log.txt", g_dir); ok = zip_add_log(&z, "log.txt", file); }
+    if (ok) ok = zip_finish(&z);
+    if (!CloseHandle(z.file)) ok = 0;
+    if (!ok) { DeleteFileW(path); return 0; }
+    wcscpy(out, path); klog(L"diagnostic package: %ls (%d files)", out, z.count); return 1;
+}
+static void show_report_package(const wchar_t *path) {
+    PIDLIST_ABSOLUTE pidl = NULL;
+    if (SHParseDisplayName(path, NULL, &pidl, 0, NULL) == S_OK && pidl) {
+        SHOpenFolderAndSelectItems(pidl, 0, NULL, 0); CoTaskMemFree(pidl);
+    }
+}
 static void report_open(void) {
     static wchar_t url[REPORT_URL_MAX + 3000], rep[12000]; size_t o;
+    wchar_t package[MAX_PATH]; int packed = create_report_package(package);
     report_url(url, REPORT_URL_MAX + 3000);
     /* GitHub doesn't always fill the form's fields from the address (only the title, in 2026): the report is
        on the clipboard too, the form and the button say to paste it */
     build_report(rep, 12000, 60);
     int ok = copy_crlf(rep, &o);
     klog(L"report: opening the form (%u chars), the report %ls", (unsigned)wcslen(url), ok ? L"copied for pasting" : L"not copied");
+    if (packed && !g_repTest) show_report_package(package);
+    if (!packed) { klog(L"report: couldn't create the diagnostic package"); if (!g_repTest) say_box(T(S_REP_PACKAGE_FAIL), MB_ICONWARNING); }
     if (g_repTest) {  /* tests read the address from a file */
         wchar_t p[MAX_PATH]; swprintf(p, MAX_PATH, L"%ls\\report-url.txt", g_dir);
         HANDLE f = CreateFileW(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
@@ -1617,6 +1771,7 @@ static void upd_on_info(upd_t *u) {  /* UI thread: the check finished */
 /* firmware may reset the backlight while asleep/hibernated: changes in the grace window are reverted, not treated as Fn+Space */
 static void wake_event(const wchar_t *what, UINT reapply_ms) {
     klog(L"%ls: watching for a firmware reset", what);
+    dlog(L"wake event: %ls, reapply=%lu ms, enabled=%d", what, ms(reapply_ms), g_onwake);
     begin_grace(ms(15000));
     SetTimer(g_wnd, T_POLL, ms(500) < 100 ? 100 : ms(500), NULL);  /* check quickly, then the poll returns to normal */
     if (g_onwake) SetTimer(g_wnd, T_WAKE, ms(reapply_ms), NULL);
@@ -1625,10 +1780,12 @@ static void wake_event(const wchar_t *what, UINT reapply_ms) {
    the keyboard off even when it is the first one after registration and reports the initial state. */
 static void display_state(DWORD st) {
     int prev = g_display; g_display = (int)st;
+    dlog(L"display state: %d -> %d", prev, st);
     if (st == 0 && prev != 0) {
         int r = backlight(0);  /* Modern Standby starts when the screen turns off: don't leave the keyboard lit */
         if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"screen off: backlight off"); show_status(0); }
         else { g_lastSeen = -1; klog(L"screen off: set off FAILED (%d, err=%lu)", r, g_lastErr); show_status(r); }
+        if (g_debug) { int rb = backlight(-1); dlog(L"screen-off readback: %d, raw=%ls", rb, g_raw); }
     } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
 }
 
@@ -1725,6 +1882,12 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_HIDE: case IDCANCEL: ShowWindow(h, SW_HIDE); return 0;  /* IDCANCEL: Esc */
         case ID_TEST: self_test(0); return 0;
         case ID_TRAY_REPORT: self_test(1); return 0;
+        case ID_TRAY_DEBUG:
+            if (g_debug) { dlog(L"debug logging turned off"); g_debug = 0; klog(L"debug logging: off"); }
+            else { g_debug = 1; klog(L"debug logging: on"); dlog(L"debug logging turned on"); }
+            save_settings();
+            balloon_icon(g_debug ? T(S_DEBUG_ON) : T(S_DEBUG_OFF), NIIF_INFO);
+            return 0;
         case ID_ABOUT: case ID_TRAY_ABOUT: show_about(); return 0;
         case ID_UPDATE: case ID_TRAY_UPDATE: upd_start_check(); return 0;
         case ID_TRAY_OPEN: show_window(); return 0;
@@ -1753,6 +1916,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_GLIM_TEST_DISPLAY: if (g_fake[0]) display_state((DWORD)wp); return 0;
     case WM_GLIM_UPD_INFO: if (lp && (upd_t*)lp == g_upd) upd_on_info(g_upd); return 0;
     case WM_TIMER:
+        dlog(L"timer: %lu", (unsigned long)wp);
         if (wp == T_POLL) {
             /* detect a sleep/hibernation gap even if the poll fires before the power notification */
             static ULONGLONG lastWall = 0, lastRun = 0;
@@ -1771,6 +1935,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (cur < 0 || cur > 3) { if (g_lastSet >= 0) lost = 1; if (g_trayLevel >= 0) show_status(cur); return 0; }  /* say so */
             if (lost) { lost = 0; klog(L"driver answers again - watching for a reset"); begin_grace(ms(15000)); }  /* like a wake: not Fn+Space */
             int exp = eff_mode();
+            dlog(L"poll: current=%d, expected=%d, lastSet=%d, lastSeen=%d, display=%d, grace=%d",
+                 cur, exp, g_lastSet, g_lastSeen, g_display, GetTickCount64() < g_graceUntil);
             if (g_display == 0) {  /* screen off: the firmware, not Fn+Space (a key turns the screen on first) */
                 if (cur != 0) {
                     int r = backlight(0);
@@ -1827,6 +1993,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (IsWindowVisible(h)) update_status();
         return 0;
     case WM_POWERBROADCAST:
+        dlog(L"power broadcast: 0x%llX", (unsigned long long)wp);
         if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) wake_event(L"resume", 3000);
         else if (wp == PBT_POWERSETTINGCHANGE) {
             POWERBROADCAST_SETTING *ps = (POWERBROADCAST_SETTING*)lp;
@@ -1836,7 +2003,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     case WM_CLOSE: ShowWindow(h, SW_HIDE); return 0;
-    case WM_DESTROY: Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
+    case WM_DESTROY: dlog(L"window destroyed, exiting"); Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
@@ -1926,6 +2093,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     if (cmd && wcsstr(cmd, L"/autostart on"))  { wchar_t p[MAX_PATH], self[MAX_PATH]; set_autostart(1); self_path(self);
                                                  return run_target(p) && !_wcsicmp(p, self) ? 0 : 1; }
     if (cmd && wcsstr(cmd, L"/autostart off")) { set_autostart(0); return 0; }
+    if (cmd && wcsstr(cmd, L"/debug on"))       { g_debug = 1; save_settings(); klog(L"debug logging: on"); dlog(L"debug logging enabled from command line"); return 0; }
+    if (cmd && wcsstr(cmd, L"/debug off"))      { dlog(L"debug logging disabled from command line"); g_debug = 0; save_settings(); klog(L"debug logging: off"); return 0; }
 
     HANDLE mtx = CreateMutexW(NULL, TRUE, L"Local\\Glim_SingleInstance");
     if (!mtx && GetLastError() == ERROR_ACCESS_DENIED) { tell_other_rights(); return 0; }  /* a copy runs as administrator */
@@ -1957,10 +2126,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show) {
     add_tray();
     build_ui();
     if ((g_dark = dark_wanted()) != 0) apply_theme();
-    RegisterPowerSettingNotification(g_wnd, &MY_GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+    HPOWERNOTIFY powerNotify = RegisterPowerSettingNotification(g_wnd, &MY_GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+    dlog(L"power notification registration: handle=%p, error=%lu", powerNotify, powerNotify ? 0 : GetLastError());
     heal_autostart();
     klog(L"Glim %ls started%ls, mode=%ls, onwake=%lu, respect_manual=%lu, windows build %lu, dpi %d, dark %d", APP_VERSION,
          g_startup ? L" (autostart)" : L"", LOG_MODE[g_mode], g_onwake, g_respect, g_build, g_dpi, g_dark);
+    dlog(L"Glim %ls started, mode=%ls, onwake=%lu, respect=%lu, display=%d, build=%lu", APP_VERSION,
+         LOG_MODE[g_mode], g_onwake, g_respect, g_display, g_build);
 
     if (g_startup) {
         begin_grace(ms(90000));  /* Lenovo apps may reset the backlight after login */

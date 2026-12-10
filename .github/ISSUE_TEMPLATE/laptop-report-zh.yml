@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        谢谢！最简单的方法：在 Glim 托盘菜单中点击 **报告此笔记本…**，前两项会自动填写；如果是空的，请点击报告栏并按 **Ctrl+V**——Glim 已经复制了报告。
+        谢谢！最简单的方法：在 Glim 托盘菜单中点击 **报告此笔记本…**，前两项会自动填写；如果是空的，请点击报告栏并按 **Ctrl+V**——Glim 已经复制了报告。Glim 还会在“下载”中创建诊断 ZIP 并在资源管理器中选中它：请将其拖入下方的 **其他补充**。
   - type: input
     id: model
     attributes:

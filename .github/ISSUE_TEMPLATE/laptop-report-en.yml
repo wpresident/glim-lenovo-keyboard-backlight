@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you! The easiest way: in Glim, tray menu → **Report this laptop…**. It fills in the first two fields; if they come up empty, click the report field and press **Ctrl+V** - Glim has copied the report.
+        Thank you! The easiest way: in Glim, tray menu → **Report this laptop…**. It fills in the first two fields; if they come up empty, click the report field and press **Ctrl+V** - Glim has copied the report. Glim also creates a diagnostic ZIP in Downloads and selects it in Explorer: please drag it into **Anything else** below.
   - type: input
     id: model
     attributes:
