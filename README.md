@@ -7,7 +7,7 @@
 
 ---
 
-On many Lenovo laptops the keyboard backlight doesn't stay the way you set it: Xiaoxin, IdeaPad and ThinkBook models turn it back on (often in **Auto** mode) after every cold boot or hibernation, and many ThinkPads switch it off after sleep or when the screen turns off. Lenovo's own apps can't keep your choice. **Glim** remembers the mode you want and quietly restores it.
+On some Lenovo laptops the keyboard backlight doesn't stay the way you set it: Xiaoxin, IdeaPad and ThinkBook models turn it back on (often in **Auto** mode) after every cold boot or hibernation, and many ThinkPads switch it off after sleep or when the screen turns off. Lenovo's own apps can't keep your choice. **Glim** remembers the mode you want and quietly restores it.
 
 ## Features
 - Backlight modes: **Off / Low / High / Auto** (Auto where the keyboard has it)
