@@ -12,6 +12,7 @@ On many Lenovo laptops the keyboard backlight doesn't stay the way you set it: X
 ## Features
 - Backlight modes: **Off / Low / High / Auto** (Auto where the keyboard has it)
 - Restores your mode after **sleep and hibernation**, and at sign-in with **Run at Windows startup**
+- Turns the backlight **off when the screen turns off** and restores your mode when it turns back on
 - **Keeps a mode you set with Fn+Space** until restart (optional)
 - Per-user autostart, no admin rights
 - Tray icon that shows the current mode and switches it

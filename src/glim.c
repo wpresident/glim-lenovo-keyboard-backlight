@@ -1621,11 +1621,15 @@ static void wake_event(const wchar_t *what, UINT reapply_ms) {
     SetTimer(g_wnd, T_POLL, ms(500) < 100 ? 100 : ms(500), NULL);  /* check quickly, then the poll returns to normal */
     if (g_onwake) SetTimer(g_wnd, T_WAKE, ms(reapply_ms), NULL);
 }
-/* only "on after off" is a wake: "on after dimmed" happens in normal use, and the first notification
-   right after registration just reports the current state */
+/* only "on after off" is a wake: "on after dimmed" happens in normal use. An off notification turns
+   the keyboard off even when it is the first one after registration and reports the initial state. */
 static void display_state(DWORD st) {
     int prev = g_display; g_display = (int)st;
-    if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
+    if (st == 0 && prev != 0) {
+        int r = backlight(0);  /* Modern Standby starts when the screen turns off: don't leave the keyboard lit */
+        if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"screen off: backlight off"); show_status(0); }
+        else { g_lastSeen = -1; klog(L"screen off: set off FAILED (%d, err=%lu)", r, g_lastErr); show_status(r); }
+    } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
 }
 
 /* ---------- window ---------- */
@@ -1767,9 +1771,21 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (cur < 0 || cur > 3) { if (g_lastSet >= 0) lost = 1; if (g_trayLevel >= 0) show_status(cur); return 0; }  /* say so */
             if (lost) { lost = 0; klog(L"driver answers again - watching for a reset"); begin_grace(ms(15000)); }  /* like a wake: not Fn+Space */
             int exp = eff_mode();
+            if (g_display == 0) {  /* screen off: the firmware, not Fn+Space (a key turns the screen on first) */
+                if (cur != 0) {
+                    int r = backlight(0);
+                    if (r == 0 || cur != g_lastSeen)
+                        klog(L"screen off: backlight changed to %ls, set off%ls", LOG_MODE[cur], r == 0 ? L"" : L" - FAILED");
+                    if (r == 0) cur = 0;
+                }
+                if (cur == 0) g_lastSet = 0;
+                g_lastSeen = cur;
+                if (cur != g_trayLevel) show_status(cur);
+                return 0;
+            }
             if (GetTickCount64() < g_graceUntil) {
-                /* system window (after login / wake): revert any change made by firmware or Lenovo apps
-                   (not to a saved mode this keyboard doesn't have: the failure balloon asked to pick another) */
+                /* system window (after login / wake), but not while the screen is off: revert any change made by
+                   firmware or Lenovo apps (not to a saved mode this keyboard doesn't have: the balloon asks to pick another) */
                 if (cur != exp && exp <= g_maxLevel) {
                     int r = backlight(exp);
                     klog(L"system changed backlight to %ls, restored %ls%ls", LOG_MODE[cur], LOG_MODE[exp], r == exp ? L"" : L" - FAILED");
@@ -1791,12 +1807,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
             if (cur == g_lastSeen) { if (cur != g_trayLevel) show_status(cur); return 0; }  /* e.g. the driver answers again */
-            if (g_display == 0) {  /* screen off: the firmware, not Fn+Space (a key turns the screen on first) - the
-                                      screen-on window restores the mode */
-                klog(L"screen off: backlight changed to %ls - not taken for a manual change", LOG_MODE[cur]);
-                g_lastSeen = cur; show_status(cur);
-                return 0;
-            }
             g_lastSeen = cur;
             if (cur != g_lastSet && g_respect) {
                 g_override = (cur == (int)g_mode) ? -1 : cur;
@@ -1809,6 +1819,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(h, wp);
         if (wp == T_TRAY) { add_tray(); update_status(); return 0; }
         if (wp == T_START3) g_startRetrying = 0;
+        if (g_display == 0) {  /* a pending wake/startup retry must not turn the light on in Modern Standby */
+            klog(L"%ls: screen is off, keeping backlight off", wp == T_WAKE ? L"wake/screen on" : L"startup retry");
+            return 0;
+        }
         apply_saved(wp == T_WAKE ? L"wake/screen on" : L"startup retry");
         if (IsWindowVisible(h)) update_status();
         return 0;
