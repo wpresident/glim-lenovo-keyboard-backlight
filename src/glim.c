@@ -1785,7 +1785,7 @@ static void display_state(DWORD st) {
         int r = backlight(0);  /* Modern Standby starts when the screen turns off: don't leave the keyboard lit */
         if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"screen off: backlight off"); show_status(0); }
         else { g_lastSeen = -1; klog(L"screen off: set off FAILED (%d, err=%lu)", r, g_lastErr); show_status(r); }
-        if (g_debug) { int rb = backlight(-1); dlog(L"screen-off readback: %d, raw=%ls", rb, g_raw); }
+        dlog(L"screen off: readback and polling deferred until display on");
     } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
 }
 
@@ -1929,6 +1929,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             lastWall = wall; lastRun = run;
             SetTimer(h, T_POLL, ms(2000) < 200 ? 200 : ms(2000), NULL);
+            if (g_display == 0) { dlog(L"poll: screen is off, driver access skipped"); return 0; }
 
             static int lost = 0;  /* the driver stopped answering after it had worked */
             int cur = backlight(-1);
@@ -1937,18 +1938,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             int exp = eff_mode();
             dlog(L"poll: current=%d, expected=%d, lastSet=%d, lastSeen=%d, display=%d, grace=%d",
                  cur, exp, g_lastSet, g_lastSeen, g_display, GetTickCount64() < g_graceUntil);
-            if (g_display == 0) {  /* screen off: the firmware, not Fn+Space (a key turns the screen on first) */
-                if (cur != 0) {
-                    int r = backlight(0);
-                    if (r == 0 || cur != g_lastSeen)
-                        klog(L"screen off: backlight changed to %ls, set off%ls", LOG_MODE[cur], r == 0 ? L"" : L" - FAILED");
-                    if (r == 0) cur = 0;
-                }
-                if (cur == 0) g_lastSet = 0;
-                g_lastSeen = cur;
-                if (cur != g_trayLevel) show_status(cur);
-                return 0;
-            }
             if (GetTickCount64() < g_graceUntil) {
                 /* system window (after login / wake), but not while the screen is off: revert any change made by
                    firmware or Lenovo apps (not to a saved mode this keyboard doesn't have: the balloon asks to pick another) */
