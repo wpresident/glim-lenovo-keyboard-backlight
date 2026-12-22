@@ -51,7 +51,7 @@
 enum { ID_R0 = 100, ID_R1, ID_R2, ID_R3, ID_AUTOSTART, ID_ONWAKE, ID_APPLY, ID_HIDE, ID_STATUS, ID_TEST,
        ID_GROUP, ID_LANGLBL, ID_LANG, ID_RESPECT, ID_ABOUT, ID_UPDATE,
        ID_TRAY_OPEN = 200, ID_TRAY_OFF, ID_TRAY_LOW, ID_TRAY_HIGH, ID_TRAY_AUTO, ID_TRAY_EXIT = 205, ID_TRAY_RESTORE, ID_TRAY_ABOUT, ID_TRAY_UPDATE, ID_TRAY_REPORT, ID_TRAY_DEBUG,
-       T_START1 = 300, T_START2, T_START3, T_WAKE, T_POLL, T_TRAY };
+       T_START1 = 300, T_START2, T_START3, T_WAKE, T_POLL, T_TRAY, T_OFF1, T_OFF2, T_OFF3 };
 
 /* ---------- DLLs that are not KnownDLLs: loaded from System32 only, never from the exe's folder ----------
    (an exe in Downloads would otherwise pick up a planted VERSION.dll / WINHTTP.dll) */
@@ -1776,14 +1776,25 @@ static void wake_event(const wchar_t *what, UINT reapply_ms) {
     SetTimer(g_wnd, T_POLL, ms(500) < 100 ? 100 : ms(500), NULL);  /* check quickly, then the poll returns to normal */
     if (g_onwake) SetTimer(g_wnd, T_WAKE, ms(reapply_ms), NULL);
 }
+static void sleep_off_now(const wchar_t *why) {
+    int r = backlight(0);
+    if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"%ls: Off - OK", why); show_status(0); }
+    else { g_lastSeen = -1; klog(L"%ls: Off - FAILED (%d, err=%lu)", why, r, g_lastErr); show_status(r); }
+}
 /* only "on after off" is a wake: "on after dimmed" happens in normal use.
-   Passive test: screen-off notifications do not touch the driver at all. */
+   Timing test: several Off attempts, but no readback or polling while the screen is off. */
 static void display_state(DWORD st) {
     int prev = g_display; g_display = (int)st;
     dlog(L"display state: %d -> %d", prev, st);
     if (st == 0 && prev != 0) {
-        klog(L"screen off: passive test, no driver action");
-    } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
+        klog(L"screen off: delayed Off scheduled");
+        SetTimer(g_wnd, T_OFF1, ms(100), NULL);
+        SetTimer(g_wnd, T_OFF2, ms(500), NULL);
+        SetTimer(g_wnd, T_OFF3, ms(1500), NULL);
+    } else if (st == 1 && prev == 0) {
+        KillTimer(g_wnd, T_OFF1); KillTimer(g_wnd, T_OFF2); KillTimer(g_wnd, T_OFF3);
+        wake_event(L"screen on", 2000);
+    }
 }
 
 /* ---------- window ---------- */
@@ -1969,6 +1980,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         KillTimer(h, wp);
+        if (wp == T_OFF1 || wp == T_OFF2 || wp == T_OFF3) {
+            if (g_display == 0) sleep_off_now(L"screen off (delayed)");
+            return 0;
+        }
         if (wp == T_TRAY) { add_tray(); update_status(); return 0; }
         if (wp == T_START3) g_startRetrying = 0;
         if (g_display == 0) {  /* a pending wake/startup retry must not turn the light on in Modern Standby */
@@ -1980,7 +1995,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_POWERBROADCAST:
         dlog(L"power broadcast: 0x%llX", (unsigned long long)wp);
-        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) wake_event(L"resume", 3000);
+        if (wp == PBT_APMSUSPEND) sleep_off_now(L"suspend");
+        else if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) wake_event(L"resume", 3000);
         else if (wp == PBT_POWERSETTINGCHANGE) {
             POWERBROADCAST_SETTING *ps = (POWERBROADCAST_SETTING*)lp;
             if (ps && IsEqualGUID(&ps->PowerSetting, &MY_GUID_CONSOLE_DISPLAY_STATE) && ps->DataLength >= sizeof(DWORD)) {
