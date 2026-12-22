@@ -1776,16 +1776,13 @@ static void wake_event(const wchar_t *what, UINT reapply_ms) {
     SetTimer(g_wnd, T_POLL, ms(500) < 100 ? 100 : ms(500), NULL);  /* check quickly, then the poll returns to normal */
     if (g_onwake) SetTimer(g_wnd, T_WAKE, ms(reapply_ms), NULL);
 }
-/* only "on after off" is a wake: "on after dimmed" happens in normal use. An off notification turns
-   the keyboard off even when it is the first one after registration and reports the initial state. */
+/* only "on after off" is a wake: "on after dimmed" happens in normal use.
+   Passive test: screen-off notifications do not touch the driver at all. */
 static void display_state(DWORD st) {
     int prev = g_display; g_display = (int)st;
     dlog(L"display state: %d -> %d", prev, st);
     if (st == 0 && prev != 0) {
-        int r = backlight(0);  /* Modern Standby starts when the screen turns off: don't leave the keyboard lit */
-        if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"screen off: backlight off"); show_status(0); }
-        else { g_lastSeen = -1; klog(L"screen off: set off FAILED (%d, err=%lu)", r, g_lastErr); show_status(r); }
-        dlog(L"screen off: readback and polling deferred until display on");
+        klog(L"screen off: passive test, no driver action");
     } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
 }
 
