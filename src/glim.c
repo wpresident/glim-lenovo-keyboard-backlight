@@ -26,6 +26,7 @@
 #include "version.h"
 
 #define IOCTL_BACKLIGHT 0x83102144
+#define IOCTL_HALS 0x831020E8
 #define APP_VERSION L"" GLIM_VER_STR
 /* the same number as FILEVERSION in res.rc: major.minor.patch.0 */
 #define APP_FILEVER ((((ULONGLONG)GLIM_VER_MAJOR << 16 | GLIM_VER_MINOR) << 32) | ((ULONGLONG)GLIM_VER_PATCH << 16))
@@ -305,6 +306,7 @@ static int g_lastSet = -1, g_override = -1, g_lastSeen = -1;
 static ULONGLONG g_graceUntil = 0;  /* changes during this window are treated as system resets, not user actions */
 static int g_graceRetries = 0;      /* grace extensions after a failed revert, see T_POLL */
 static int g_display = -1;          /* last console display state: 0 off, 1 on, 2 dimmed, -1 not known yet */
+static int g_sleepHals = 0;         /* the screen-off test used SALS off and must restore it on wake */
 static int g_startup = 0;           /* launched by autostart (/startup) */
 static int g_tookOver = 0;          /* replaced an older running copy */
 static int g_trayRetries = 0;       /* failed attempts to add the tray icon */
@@ -391,7 +393,7 @@ static wchar_t g_raw[64]; static int g_rawDrv;  /* the last raw answer and its d
 
 /* test hook: GLIM_FAKE=<file> emulates a driver with a file holding the level digit (no file = no driver);
    GLIM_FAKE_DRV picks it: energy (default), energy-old (no 0x8000, no Auto), energy-nocap (no capability answer,
-   no 0x8000), energy-nobit (Auto but no 0x8000: no backlight), energy-dead (sets change nothing), pm (ThinkPad),
+   no 0x8000), energy-nobit (Auto but no 0x8000: no backlight), energy-dead (sets change nothing), energy-hals (with the SALS switch), pm (ThinkPad),
    pm1 (Off/Low only), pm0 (no backlight), pm-fail (refuses every set), pm-flags (more flag bits), pm-err (error
    bit), pm-half (one of the two "supported" bits), both (EnergyDrv without backlight + IBMPmDrv) */
 static wchar_t g_fake[MAX_PATH], g_fakeDrv[16];
@@ -413,6 +415,13 @@ static int fake_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {
     int lv = fake_read(), old = fake_is(L"energy-old") || fake_is(L"energy-nocap"), noauto = old || fake_is(L"energy-dead");
     *out = 0;
     if (lv < 0) { SetLastError(ERROR_DEVICE_NOT_CONNECTED); return 0; }
+    if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_HALS) {
+        static int saved = -1;
+        if (!fake_is(L"energy-hals")) { if (in == 2) { *out = 0; return 1; } SetLastError(ERROR_INVALID_FUNCTION); return 0; }
+        if (in == 2) { *out = 0x10 | (saved < 0 ? 0x20 : 0); return 1; }
+        if (in == 9) { saved = lv; fake_write(0); return 1; }
+        if (in == 8) { if (saved >= 0) { fake_write(saved); saved = -1; } return 1; }
+    }
     if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_BACKLIGHT) {
         static const DWORD f[4] = { 0x00033, 0x10033, 0x20033, 0x30033 };
         if (in == 0x01) {
@@ -457,6 +466,20 @@ static int dev_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {  /* 1 = answe
     dlog(L"ioctl: handle=%p, code=0x%08lX, in=0x%08lX, out=0x%08lX, ok=%d, error=%lu, bytes=%lu, time=%llu ms",
          h, code, in, *out, ok, ok ? 0 : g_lastErr, len, (unsigned long long)(GetTickCount64() - started));
     return ok;
+}
+
+/* HALS bit 4 is the support flag for the separate backlight power switch. */
+static int hals_switch(int on) {
+    HANDLE h = dev_open(DRV_ENERGY);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    DWORD hals = 0, answer = 0;
+    int ok = dev_ioctl(h, IOCTL_HALS, 2, &hals);
+    if (ok && (hals & 0x10) && dev_ioctl(h, IOCTL_HALS, on ? 0x08 : 0x09, &answer)) {
+        dev_close(h); klog(L"HALS backlight %ls - OK", on ? L"on" : L"off"); return 0;
+    }
+    dev_close(h);
+    if (ok && !(hals & 0x10)) { g_lastErr = ERROR_NOT_SUPPORTED; dlog(L"HALS backlight switch unsupported: 0x%08lX", hals); return -4; }
+    return -5;
 }
 
 /* an answer Glim doesn't understand: logged once per value */
@@ -1782,11 +1805,19 @@ static void display_state(DWORD st) {
     int prev = g_display; g_display = (int)st;
     dlog(L"display state: %d -> %d", prev, st);
     if (st == 0 && prev != 0) {
-        int r = backlight(0);  /* Modern Standby starts when the screen turns off: don't leave the keyboard lit */
+        int r = hals_switch(0);
+        if (r == 0) g_sleepHals = 1;
+        else r = backlight(0);  /* fallback for keyboards without the separate power switch */
         if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"screen off: backlight off"); show_status(0); }
         else { g_lastSeen = -1; klog(L"screen off: set off FAILED (%d, err=%lu)", r, g_lastErr); show_status(r); }
-        if (g_debug) { int rb = backlight(-1); dlog(L"screen-off readback: %d, raw=%ls", rb, g_raw); }
-    } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
+    } else if (st == 1 && prev == 0) {
+        if (g_sleepHals) {
+            int r = hals_switch(1);
+            if (r == 0) g_sleepHals = 0;
+            else klog(L"HALS backlight on FAILED (%d, err=%lu)", r, g_lastErr);
+        }
+        wake_event(L"screen on", 2000);
+    }
 }
 
 /* ---------- window ---------- */
@@ -1929,6 +1960,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             lastWall = wall; lastRun = run;
             SetTimer(h, T_POLL, ms(2000) < 200 ? 200 : ms(2000), NULL);
+            if (g_display == 0) { dlog(L"poll: screen is off, driver access skipped"); return 0; }
 
             static int lost = 0;  /* the driver stopped answering after it had worked */
             int cur = backlight(-1);
@@ -1937,18 +1969,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             int exp = eff_mode();
             dlog(L"poll: current=%d, expected=%d, lastSet=%d, lastSeen=%d, display=%d, grace=%d",
                  cur, exp, g_lastSet, g_lastSeen, g_display, GetTickCount64() < g_graceUntil);
-            if (g_display == 0) {  /* screen off: the firmware, not Fn+Space (a key turns the screen on first) */
-                if (cur != 0) {
-                    int r = backlight(0);
-                    if (r == 0 || cur != g_lastSeen)
-                        klog(L"screen off: backlight changed to %ls, set off%ls", LOG_MODE[cur], r == 0 ? L"" : L" - FAILED");
-                    if (r == 0) cur = 0;
-                }
-                if (cur == 0) g_lastSet = 0;
-                g_lastSeen = cur;
-                if (cur != g_trayLevel) show_status(cur);
-                return 0;
-            }
             if (GetTickCount64() < g_graceUntil) {
                 /* system window (after login / wake), but not while the screen is off: revert any change made by
                    firmware or Lenovo apps (not to a saved mode this keyboard doesn't have: the balloon asks to pick another) */
@@ -2003,7 +2023,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     case WM_CLOSE: ShowWindow(h, SW_HIDE); return 0;
-    case WM_DESTROY: dlog(L"window destroyed, exiting"); Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
+    case WM_DESTROY:
+        dlog(L"window destroyed, exiting");
+        if (g_sleepHals) hals_switch(1);
+        Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
