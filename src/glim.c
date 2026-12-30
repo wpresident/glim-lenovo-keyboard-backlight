@@ -1355,8 +1355,9 @@ static int zip_finish(zip_t *z) {
               zip_u16(z, (WORD)nameLen) && zip_u16(z, 0) && zip_u16(z, 0) && zip_u16(z, 0) && zip_u16(z, 0) &&
               zip_u32(z, 0) && zip_u32(z, e->offset) && zip_bytes(z, e->name, nameLen))) return 0;
     }
+    DWORD size = z->offset - central;
     return zip_u32(z, 0x06054B50) && zip_u16(z, 0) && zip_u16(z, 0) && zip_u16(z, (WORD)z->count) && zip_u16(z, (WORD)z->count) &&
-           zip_u32(z, z->offset - central) && zip_u32(z, central) && zip_u16(z, 0);
+           zip_u32(z, size) && zip_u32(z, central) && zip_u16(z, 0);
 }
 static int create_report_package(wchar_t *out) {
     wchar_t folder[MAX_PATH], path[MAX_PATH], file[MAX_PATH];
