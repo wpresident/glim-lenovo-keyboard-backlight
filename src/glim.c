@@ -370,10 +370,10 @@ static void dlog(const wchar_t *fmt, ...) {
 /* ---------- driver ----------
    Two Lenovo drivers answer without admin rights; both use 4-byte input and output buffers.
    - \\.\EnergyDrv (IdeaPad, Xiaoxin, ThinkBook; found by gonwan.com): IOCTL 0x83102144, the input is a function.
-     0x01 capability: bit 0 = valid, >> 1 = the highest mode (3: with Auto). 0x32 status: bit 0 = valid, >> 1 =
-     the mode in the low bits, and 0x8000 there on models with Auto (without it the keyboard is off or has no
-     backlight); older models without Auto (ThinkBook 14 G2) don't set 0x8000.
-     Set: 0x00033 / 0x10033 / 0x20033 / 0x30033 = Off / Low / High / Auto.
+     0x01 capability: bit 0 = valid, >> 1 = the keyboard group and highest mode (3: with Auto). Status is
+     (group << 4) | 2: bit 0 = valid, >> 1 = the mode in the low bits, and 0x8000 there on models with Auto
+     (without it the keyboard is off or has no backlight); older models without Auto don't set 0x8000.
+     Set is (level << 16) | (group << 4) | 3, with level 0 / 1 / 2 / 3 = Off / Low / High / Auto.
    - \\.\IBMPmDrv (ThinkPad; Lenovo Vantage's keyboard add-in, "multiple light control"): 0x222680 get (input 0):
      bit 31 = error, bits 16 and 18 = supported, bits 8-11 = the highest mode, bits 0-3 = the mode. 0x222684 set:
      the input keeps the current value's flag bits as Lenovo builds it - ((cur >> 13) & 0x100) | (cur & 0xF0) | mode.
@@ -414,13 +414,14 @@ static int fake_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {
     *out = 0;
     if (lv < 0) { SetLastError(ERROR_DEVICE_NOT_CONNECTED); return 0; }
     if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_BACKLIGHT) {
-        static const DWORD f[4] = { 0x00033, 0x10033, 0x20033, 0x30033 };
+        int group = noauto && !fake_is(L"energy-nocap") ? 2 : 3;
         if (in == 0x01) {
             if (fake_is(L"energy-nocap")) { SetLastError(ERROR_INVALID_FUNCTION); return 0; }
             *out = fake_is(L"both") ? 1 : noauto ? (2 << 1) | 1 : (3 << 1) | 1; return 1;
         }
-        if (in == 0x32) { *out = ((old || fake_is(L"energy-nobit") ? 0 : 0x8000) | (DWORD)lv) << 1 | 1; return 1; }
-        for (int i = 0; i <= (noauto ? 2 : 3); i++) if (in == f[i]) return fake_is(L"energy-dead") ? 1 : fake_write(i);
+        if (in == (((DWORD)group << 4) | 2)) { *out = ((old || fake_is(L"energy-nobit") ? 0 : 0x8000) | (DWORD)lv) << 1 | 1; return 1; }
+        for (int i = 0; i <= (noauto ? 2 : 3); i++)
+            if (in == (((DWORD)i << 16) | ((DWORD)group << 4) | 3)) return fake_is(L"energy-dead") ? 1 : fake_write(i);
     } else if (h == FAKE_HANDLE(DRV_PM)) {
         DWORD maxl = fake_is(L"pm1") ? 1 : 2, flags = 0x50000 | maxl << 8;
         if (fake_is(L"pm0")) flags = 0;
@@ -470,13 +471,15 @@ static int unknown_answer(int drv) {
 static int energy_backlight(HANDLE h, int set_level, int *maxl, int *unconfirmed) {
     DWORD cap = 0, st = 0, d = 0, capErr, stErr;
     int capOk = dev_ioctl(h, IOCTL_BACKLIGHT, 0x01, &cap); capErr = g_lastErr;
-    int stOk = dev_ioctl(h, IOCTL_BACKLIGHT, 0x32, &st); stErr = g_lastErr;
+    int top = capOk && (cap & 1) && (cap >> 1) <= 3 ? (int)(cap >> 1) : -1;  /* -1: not known */
+    int group = top >= 1 ? top : 3;  /* the capability group is part of GET and SET, not always group 3 */
+    int stOk = dev_ioctl(h, IOCTL_BACKLIGHT, ((DWORD)group << 4) | 2, &st); stErr = g_lastErr;
     wchar_t c[32], t[32];  /* both answers (or errors) for the log and the self-test */
     if (capOk) swprintf(c, 32, L"capability 0x%08lX", cap); else swprintf(c, 32, L"capability failed (%lu)", capErr);
     if (stOk) swprintf(t, 32, L"status 0x%08lX", st); else swprintf(t, 32, L"status failed (%lu)", stErr);
     swprintf(g_raw, 64, L"%ls, %ls", c, t); g_rawDrv = DRV_ENERGY;
     if (!stOk) { g_lastErr = stErr; return -2; }
-    int lv = (int)((st >> 1) & 0x7fff), top = capOk && (cap & 1) && (cap >> 1) <= 3 ? (int)(cap >> 1) : -1;  /* -1: not known */
+    int lv = (int)((st >> 1) & 0x7fff);
     if (!(st & 1) || lv > 3 || top == 0) return unknown_answer(DRV_ENERGY);
     if (top == 3 && !(st & 0x10000)) return unknown_answer(DRV_ENERGY);  /* models with Auto set 0x8000; without it: no backlight */
     *unconfirmed = top != 3 || !(st & 0x10000);  /* confirmed on hardware: only capability 3 (Auto) with 0x8000 */
@@ -485,8 +488,8 @@ static int energy_backlight(HANDLE h, int set_level, int *maxl, int *unconfirmed
     *maxl = top;
     if (set_level < 0) return lv;
     if (set_level > top) return -4;
-    static const DWORD f[4] = { 0x00033, 0x10033, 0x20033, 0x30033 };
-    return dev_ioctl(h, IOCTL_BACKLIGHT, f[set_level], &d) ? set_level : -5;
+    DWORD cmd = ((DWORD)set_level << 16) | ((DWORD)group << 4) | 3;
+    return dev_ioctl(h, IOCTL_BACKLIGHT, cmd, &d) ? set_level : -5;
 }
 static int pm_backlight(HANDLE h, int set_level, int *maxl, int *unconfirmed) {
     DWORD st = 0, d = 0;
