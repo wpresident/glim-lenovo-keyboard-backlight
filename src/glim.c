@@ -26,6 +26,7 @@
 #include "version.h"
 
 #define IOCTL_BACKLIGHT 0x83102144
+#define IOCTL_KBLR 0x83102154
 #define APP_VERSION L"" GLIM_VER_STR
 /* the same number as FILEVERSION in res.rc: major.minor.patch.0 */
 #define APP_FILEVER ((((ULONGLONG)GLIM_VER_MAJOR << 16 | GLIM_VER_MINOR) << 32) | ((ULONGLONG)GLIM_VER_PATCH << 16))
@@ -305,6 +306,7 @@ static int g_lastSet = -1, g_override = -1, g_lastSeen = -1;
 static ULONGLONG g_graceUntil = 0;  /* changes during this window are treated as system resets, not user actions */
 static int g_graceRetries = 0;      /* grace extensions after a failed revert, see T_POLL */
 static int g_display = -1;          /* last console display state: 0 off, 1 on, 2 dimmed, -1 not known yet */
+static int g_sleepKblrChanged = 0;  /* KBLR was enabled only for screen-off and must be restored on wake */
 static int g_startup = 0;           /* launched by autostart (/startup) */
 static int g_tookOver = 0;          /* replaced an older running copy */
 static int g_trayRetries = 0;       /* failed attempts to add the tray icon */
@@ -370,10 +372,10 @@ static void dlog(const wchar_t *fmt, ...) {
 /* ---------- driver ----------
    Two Lenovo drivers answer without admin rights; both use 4-byte input and output buffers.
    - \\.\EnergyDrv (IdeaPad, Xiaoxin, ThinkBook; found by gonwan.com): IOCTL 0x83102144, the input is a function.
-     0x01 capability: bit 0 = valid, >> 1 = the highest mode (3: with Auto). 0x32 status: bit 0 = valid, >> 1 =
-     the mode in the low bits, and 0x8000 there on models with Auto (without it the keyboard is off or has no
-     backlight); older models without Auto (ThinkBook 14 G2) don't set 0x8000.
-     Set: 0x00033 / 0x10033 / 0x20033 / 0x30033 = Off / Low / High / Auto.
+     0x01 capability: bit 0 = valid, >> 1 = the keyboard group and highest mode (3: with Auto). Status is
+     (group << 4) | 2: bit 0 = valid, >> 1 = the mode in the low bits, and 0x8000 there on models with Auto
+     (without it the keyboard is off or has no backlight); older models without Auto don't set 0x8000.
+     Set is (level << 16) | (group << 4) | 3, with level 0 / 1 / 2 / 3 = Off / Low / High / Auto.
    - \\.\IBMPmDrv (ThinkPad; Lenovo Vantage's keyboard add-in, "multiple light control"): 0x222680 get (input 0):
      bit 31 = error, bits 16 and 18 = supported, bits 8-11 = the highest mode, bits 0-3 = the mode. 0x222684 set:
      the input keeps the current value's flag bits as Lenovo builds it - ((cur >> 13) & 0x100) | (cur & 0xF0) | mode.
@@ -391,7 +393,7 @@ static wchar_t g_raw[64]; static int g_rawDrv;  /* the last raw answer and its d
 
 /* test hook: GLIM_FAKE=<file> emulates a driver with a file holding the level digit (no file = no driver);
    GLIM_FAKE_DRV picks it: energy (default), energy-old (no 0x8000, no Auto), energy-nocap (no capability answer,
-   no 0x8000), energy-nobit (Auto but no 0x8000: no backlight), energy-dead (sets change nothing), pm (ThinkPad),
+   no 0x8000), energy-nobit (Auto but no 0x8000: no backlight), energy-dead (sets change nothing), energy-kblr (Off needs KBLR), pm (ThinkPad),
    pm1 (Off/Low only), pm0 (no backlight), pm-fail (refuses every set), pm-flags (more flag bits), pm-err (error
    bit), pm-half (one of the two "supported" bits), both (EnergyDrv without backlight + IBMPmDrv) */
 static wchar_t g_fake[MAX_PATH], g_fakeDrv[16];
@@ -410,18 +412,30 @@ static int fake_write(int level) {
     char c = (char)('0' + level); DWORD w; WriteFile(f, &c, 1, &w, NULL); CloseHandle(f); return 1;
 }
 static int fake_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {
-    int lv = fake_read(), old = fake_is(L"energy-old") || fake_is(L"energy-nocap"), noauto = old || fake_is(L"energy-dead");
+    static int kblrEnabled = 0;
+    int lv = fake_read(), old = fake_is(L"energy-old") || fake_is(L"energy-nocap"), noauto = old || fake_is(L"energy-dead") || fake_is(L"energy-kblr");
     *out = 0;
     if (lv < 0) { SetLastError(ERROR_DEVICE_NOT_CONNECTED); return 0; }
+    if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_KBLR) {
+        if (!fake_is(L"energy-kblr")) { if (in == 1 || in == 2) { *out = 1; return 1; } SetLastError(ERROR_INVALID_FUNCTION); return 0; }
+        if (in == 1) { *out = 3; return 1; }
+        if (in == 2) { *out = kblrEnabled ? 3 : 1; return 1; }
+        if (in == 0x13) { kblrEnabled = 1; *out = 3; return 1; }
+        if (in == 3) { kblrEnabled = 0; *out = 1; return 1; }
+    }
     if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_BACKLIGHT) {
         int group = noauto && !fake_is(L"energy-nocap") ? 2 : 3;
         if (in == 0x01) {
             if (fake_is(L"energy-nocap")) { SetLastError(ERROR_INVALID_FUNCTION); return 0; }
             *out = fake_is(L"both") ? 1 : noauto ? (2 << 1) | 1 : (3 << 1) | 1; return 1;
         }
-        if (in == 0x32) { *out = ((old || fake_is(L"energy-nobit") ? 0 : 0x8000) | (DWORD)lv) << 1 | 1; return 1; }
+        if (in == (((DWORD)group << 4) | 2)) { *out = ((old || fake_is(L"energy-nobit") ? 0 : 0x8000) | (DWORD)lv) << 1 | 1; return 1; }
         for (int i = 0; i <= (noauto ? 2 : 3); i++)
-            if (in == (((DWORD)i << 16) | ((DWORD)group << 4) | 3)) return fake_is(L"energy-dead") ? 1 : fake_write(i);
+            if (in == (((DWORD)i << 16) | ((DWORD)group << 4) | 3)) {
+                if (fake_is(L"energy-dead")) return 1;
+                if (fake_is(L"energy-kblr") && i == 0 && !kblrEnabled) return fake_write(1);
+                return fake_write(i);
+            }
     } else if (h == FAKE_HANDLE(DRV_PM)) {
         DWORD maxl = fake_is(L"pm1") ? 1 : 2, flags = 0x50000 | maxl << 8;
         if (fake_is(L"pm0")) flags = 0;
@@ -460,6 +474,34 @@ static int dev_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {  /* 1 = answe
     return ok;
 }
 
+/* KBLR controls whether the EC remembers the keyboard choice. Enable it only around screen-off,
+   then restore the user's original setting on wake or exit. */
+static void kblr_prepare_sleep(void) {
+    if (g_sleepKblrChanged) return;
+    HANDLE h = dev_open(DRV_ENERGY);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD cap = 0, state = 0, answer = 0;
+    if (dev_ioctl(h, IOCTL_KBLR, 0x01, &cap) && (cap & 2) && dev_ioctl(h, IOCTL_KBLR, 0x02, &state)) {
+        dlog(L"KBLR before screen off: capability=0x%08lX, state=0x%08lX", cap, state);
+        if (!(state & 2) && dev_ioctl(h, IOCTL_KBLR, 0x13, &answer)) {
+            g_sleepKblrChanged = 1;
+            klog(L"KBLR remember enabled for screen-off");
+            if (dev_ioctl(h, IOCTL_KBLR, 0x02, &state)) dlog(L"KBLR after enable: state=0x%08lX", state);
+        }
+    }
+    dev_close(h);
+}
+static void kblr_restore(void) {
+    if (!g_sleepKblrChanged) return;
+    HANDLE h = dev_open(DRV_ENERGY);
+    if (h == INVALID_HANDLE_VALUE) return;
+    DWORD answer = 0;
+    if (dev_ioctl(h, IOCTL_KBLR, 0x03, &answer)) {
+        g_sleepKblrChanged = 0; klog(L"KBLR remember restored after screen-off");
+    }
+    dev_close(h);
+}
+
 /* an answer Glim doesn't understand: logged once per value */
 static int unknown_answer(int drv) {
     static wchar_t logged[3][64];
@@ -471,14 +513,15 @@ static int unknown_answer(int drv) {
 static int energy_backlight(HANDLE h, int set_level, int *maxl, int *unconfirmed) {
     DWORD cap = 0, st = 0, d = 0, capErr, stErr;
     int capOk = dev_ioctl(h, IOCTL_BACKLIGHT, 0x01, &cap); capErr = g_lastErr;
-    int stOk = dev_ioctl(h, IOCTL_BACKLIGHT, 0x32, &st); stErr = g_lastErr;
+    int top = capOk && (cap & 1) && (cap >> 1) <= 3 ? (int)(cap >> 1) : -1;  /* -1: not known */
+    int group = top >= 1 ? top : 3;  /* the capability group is part of GET and SET, not always group 3 */
+    int stOk = dev_ioctl(h, IOCTL_BACKLIGHT, ((DWORD)group << 4) | 2, &st); stErr = g_lastErr;
     wchar_t c[32], t[32];  /* both answers (or errors) for the log and the self-test */
     if (capOk) swprintf(c, 32, L"capability 0x%08lX", cap); else swprintf(c, 32, L"capability failed (%lu)", capErr);
     if (stOk) swprintf(t, 32, L"status 0x%08lX", st); else swprintf(t, 32, L"status failed (%lu)", stErr);
     swprintf(g_raw, 64, L"%ls, %ls", c, t); g_rawDrv = DRV_ENERGY;
     if (!stOk) { g_lastErr = stErr; return -2; }
-    int lv = (int)((st >> 1) & 0x7fff), top = capOk && (cap & 1) && (cap >> 1) <= 3 ? (int)(cap >> 1) : -1;  /* -1: not known */
-    int group = top >= 1 ? top : 3;  /* the capability group is part of SET, not always group 3 */
+    int lv = (int)((st >> 1) & 0x7fff);
     if (!(st & 1) || lv > 3 || top == 0) return unknown_answer(DRV_ENERGY);
     if (top == 3 && !(st & 0x10000)) return unknown_answer(DRV_ENERGY);  /* models with Auto set 0x8000; without it: no backlight */
     *unconfirmed = top != 3 || !(st & 0x10000);  /* confirmed on hardware: only capability 3 (Auto) with 0x8000 */
@@ -1784,11 +1827,12 @@ static void display_state(DWORD st) {
     int prev = g_display; g_display = (int)st;
     dlog(L"display state: %d -> %d", prev, st);
     if (st == 0 && prev != 0) {
+        kblr_prepare_sleep();
         int r = backlight(0);  /* Modern Standby starts when the screen turns off: don't leave the keyboard lit */
         if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"screen off: backlight off"); show_status(0); }
         else { g_lastSeen = -1; klog(L"screen off: set off FAILED (%d, err=%lu)", r, g_lastErr); show_status(r); }
         if (g_debug) { int rb = backlight(-1); dlog(L"screen-off readback: %d, raw=%ls", rb, g_raw); }
-    } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
+    } else if (st == 1 && prev == 0) { kblr_restore(); wake_event(L"screen on", 2000); }
 }
 
 /* ---------- window ---------- */
@@ -2005,7 +2049,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     case WM_CLOSE: ShowWindow(h, SW_HIDE); return 0;
-    case WM_DESTROY: dlog(L"window destroyed, exiting"); Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
+    case WM_DESTROY: dlog(L"window destroyed, exiting"); kblr_restore(); Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
