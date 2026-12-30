@@ -37,6 +37,9 @@ Click **Self-test** to check your model.
 | Lenovo XiaoXin Air 15 IWC11 (83UF), Windows 11 | Energy Management | yes |
 | Lenovo ThinkBook 14 G7+ IAH (21TK), Windows 11 | Energy Management | yes |
 | Lenovo ThinkPad T580 (20L9), Windows 10 | Power Management | self-test passed; everyday use not confirmed |
+| Lenovo ThinkBook 14x ILL (22BG), Windows 11 | Energy Management | partially: [Sleep limitation](../../issues/3) |
+
+On the ThinkBook 14x ILL (22BG), the driver accepts Off during Modern Standby but the physical LEDs stay on. Exit Glim and use Fn+Space to turn them off before Sleep, or use hibernation.
 
 Your laptop isn't listed, or Glim doesn't work on it? Please [report it](#report-your-laptop): that's how new models get added.
 
