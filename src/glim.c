@@ -414,13 +414,14 @@ static int fake_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {
     *out = 0;
     if (lv < 0) { SetLastError(ERROR_DEVICE_NOT_CONNECTED); return 0; }
     if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_BACKLIGHT) {
-        static const DWORD f[4] = { 0x00033, 0x10033, 0x20033, 0x30033 };
+        int group = noauto && !fake_is(L"energy-nocap") ? 2 : 3;
         if (in == 0x01) {
             if (fake_is(L"energy-nocap")) { SetLastError(ERROR_INVALID_FUNCTION); return 0; }
             *out = fake_is(L"both") ? 1 : noauto ? (2 << 1) | 1 : (3 << 1) | 1; return 1;
         }
         if (in == 0x32) { *out = ((old || fake_is(L"energy-nobit") ? 0 : 0x8000) | (DWORD)lv) << 1 | 1; return 1; }
-        for (int i = 0; i <= (noauto ? 2 : 3); i++) if (in == f[i]) return fake_is(L"energy-dead") ? 1 : fake_write(i);
+        for (int i = 0; i <= (noauto ? 2 : 3); i++)
+            if (in == (((DWORD)i << 16) | ((DWORD)group << 4) | 3)) return fake_is(L"energy-dead") ? 1 : fake_write(i);
     } else if (h == FAKE_HANDLE(DRV_PM)) {
         DWORD maxl = fake_is(L"pm1") ? 1 : 2, flags = 0x50000 | maxl << 8;
         if (fake_is(L"pm0")) flags = 0;
@@ -477,6 +478,7 @@ static int energy_backlight(HANDLE h, int set_level, int *maxl, int *unconfirmed
     swprintf(g_raw, 64, L"%ls, %ls", c, t); g_rawDrv = DRV_ENERGY;
     if (!stOk) { g_lastErr = stErr; return -2; }
     int lv = (int)((st >> 1) & 0x7fff), top = capOk && (cap & 1) && (cap >> 1) <= 3 ? (int)(cap >> 1) : -1;  /* -1: not known */
+    int group = top >= 1 ? top : 3;  /* the capability group is part of SET, not always group 3 */
     if (!(st & 1) || lv > 3 || top == 0) return unknown_answer(DRV_ENERGY);
     if (top == 3 && !(st & 0x10000)) return unknown_answer(DRV_ENERGY);  /* models with Auto set 0x8000; without it: no backlight */
     *unconfirmed = top != 3 || !(st & 0x10000);  /* confirmed on hardware: only capability 3 (Auto) with 0x8000 */
@@ -485,8 +487,8 @@ static int energy_backlight(HANDLE h, int set_level, int *maxl, int *unconfirmed
     *maxl = top;
     if (set_level < 0) return lv;
     if (set_level > top) return -4;
-    static const DWORD f[4] = { 0x00033, 0x10033, 0x20033, 0x30033 };
-    return dev_ioctl(h, IOCTL_BACKLIGHT, f[set_level], &d) ? set_level : -5;
+    DWORD cmd = ((DWORD)set_level << 16) | ((DWORD)group << 4) | 3;
+    return dev_ioctl(h, IOCTL_BACKLIGHT, cmd, &d) ? set_level : -5;
 }
 static int pm_backlight(HANDLE h, int set_level, int *maxl, int *unconfirmed) {
     DWORD st = 0, d = 0;
