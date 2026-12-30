@@ -26,7 +26,6 @@
 #include "version.h"
 
 #define IOCTL_BACKLIGHT 0x83102144
-#define IOCTL_KBLR 0x83102154
 #define APP_VERSION L"" GLIM_VER_STR
 /* the same number as FILEVERSION in res.rc: major.minor.patch.0 */
 #define APP_FILEVER ((((ULONGLONG)GLIM_VER_MAJOR << 16 | GLIM_VER_MINOR) << 32) | ((ULONGLONG)GLIM_VER_PATCH << 16))
@@ -306,7 +305,6 @@ static int g_lastSet = -1, g_override = -1, g_lastSeen = -1;
 static ULONGLONG g_graceUntil = 0;  /* changes during this window are treated as system resets, not user actions */
 static int g_graceRetries = 0;      /* grace extensions after a failed revert, see T_POLL */
 static int g_display = -1;          /* last console display state: 0 off, 1 on, 2 dimmed, -1 not known yet */
-static int g_sleepKblrChanged = 0;  /* KBLR was enabled only for screen-off and must be restored on wake */
 static int g_startup = 0;           /* launched by autostart (/startup) */
 static int g_tookOver = 0;          /* replaced an older running copy */
 static int g_trayRetries = 0;       /* failed attempts to add the tray icon */
@@ -393,7 +391,7 @@ static wchar_t g_raw[64]; static int g_rawDrv;  /* the last raw answer and its d
 
 /* test hook: GLIM_FAKE=<file> emulates a driver with a file holding the level digit (no file = no driver);
    GLIM_FAKE_DRV picks it: energy (default), energy-old (no 0x8000, no Auto), energy-nocap (no capability answer,
-   no 0x8000), energy-nobit (Auto but no 0x8000: no backlight), energy-dead (sets change nothing), energy-kblr (Off needs KBLR), pm (ThinkPad),
+   no 0x8000), energy-nobit (Auto but no 0x8000: no backlight), energy-dead (sets change nothing), pm (ThinkPad),
    pm1 (Off/Low only), pm0 (no backlight), pm-fail (refuses every set), pm-flags (more flag bits), pm-err (error
    bit), pm-half (one of the two "supported" bits), both (EnergyDrv without backlight + IBMPmDrv) */
 static wchar_t g_fake[MAX_PATH], g_fakeDrv[16];
@@ -412,17 +410,9 @@ static int fake_write(int level) {
     char c = (char)('0' + level); DWORD w; WriteFile(f, &c, 1, &w, NULL); CloseHandle(f); return 1;
 }
 static int fake_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {
-    static int kblrEnabled = 0;
-    int lv = fake_read(), old = fake_is(L"energy-old") || fake_is(L"energy-nocap"), noauto = old || fake_is(L"energy-dead") || fake_is(L"energy-kblr");
+    int lv = fake_read(), old = fake_is(L"energy-old") || fake_is(L"energy-nocap"), noauto = old || fake_is(L"energy-dead");
     *out = 0;
     if (lv < 0) { SetLastError(ERROR_DEVICE_NOT_CONNECTED); return 0; }
-    if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_KBLR) {
-        if (!fake_is(L"energy-kblr")) { if (in == 1 || in == 2) { *out = 1; return 1; } SetLastError(ERROR_INVALID_FUNCTION); return 0; }
-        if (in == 1) { *out = 3; return 1; }
-        if (in == 2) { *out = kblrEnabled ? 3 : 1; return 1; }
-        if (in == 0x13) { kblrEnabled = 1; *out = 3; return 1; }
-        if (in == 3) { kblrEnabled = 0; *out = 1; return 1; }
-    }
     if (h == FAKE_HANDLE(DRV_ENERGY) && code == IOCTL_BACKLIGHT) {
         int group = noauto && !fake_is(L"energy-nocap") ? 2 : 3;
         if (in == 0x01) {
@@ -431,11 +421,7 @@ static int fake_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {
         }
         if (in == (((DWORD)group << 4) | 2)) { *out = ((old || fake_is(L"energy-nobit") ? 0 : 0x8000) | (DWORD)lv) << 1 | 1; return 1; }
         for (int i = 0; i <= (noauto ? 2 : 3); i++)
-            if (in == (((DWORD)i << 16) | ((DWORD)group << 4) | 3)) {
-                if (fake_is(L"energy-dead")) return 1;
-                if (fake_is(L"energy-kblr") && i == 0 && !kblrEnabled) return fake_write(1);
-                return fake_write(i);
-            }
+            if (in == (((DWORD)i << 16) | ((DWORD)group << 4) | 3)) return fake_is(L"energy-dead") ? 1 : fake_write(i);
     } else if (h == FAKE_HANDLE(DRV_PM)) {
         DWORD maxl = fake_is(L"pm1") ? 1 : 2, flags = 0x50000 | maxl << 8;
         if (fake_is(L"pm0")) flags = 0;
@@ -472,34 +458,6 @@ static int dev_ioctl(HANDLE h, DWORD code, DWORD in, DWORD *out) {  /* 1 = answe
     dlog(L"ioctl: handle=%p, code=0x%08lX, in=0x%08lX, out=0x%08lX, ok=%d, error=%lu, bytes=%lu, time=%llu ms",
          h, code, in, *out, ok, ok ? 0 : g_lastErr, len, (unsigned long long)(GetTickCount64() - started));
     return ok;
-}
-
-/* KBLR controls whether the EC remembers the keyboard choice. Enable it only around screen-off,
-   then restore the user's original setting on wake or exit. */
-static void kblr_prepare_sleep(void) {
-    if (g_sleepKblrChanged) return;
-    HANDLE h = dev_open(DRV_ENERGY);
-    if (h == INVALID_HANDLE_VALUE) return;
-    DWORD cap = 0, state = 0, answer = 0;
-    if (dev_ioctl(h, IOCTL_KBLR, 0x01, &cap) && (cap & 2) && dev_ioctl(h, IOCTL_KBLR, 0x02, &state)) {
-        dlog(L"KBLR before screen off: capability=0x%08lX, state=0x%08lX", cap, state);
-        if (!(state & 2) && dev_ioctl(h, IOCTL_KBLR, 0x13, &answer)) {
-            g_sleepKblrChanged = 1;
-            klog(L"KBLR remember enabled for screen-off");
-            if (dev_ioctl(h, IOCTL_KBLR, 0x02, &state)) dlog(L"KBLR after enable: state=0x%08lX", state);
-        }
-    }
-    dev_close(h);
-}
-static void kblr_restore(void) {
-    if (!g_sleepKblrChanged) return;
-    HANDLE h = dev_open(DRV_ENERGY);
-    if (h == INVALID_HANDLE_VALUE) return;
-    DWORD answer = 0;
-    if (dev_ioctl(h, IOCTL_KBLR, 0x03, &answer)) {
-        g_sleepKblrChanged = 0; klog(L"KBLR remember restored after screen-off");
-    }
-    dev_close(h);
 }
 
 /* an answer Glim doesn't understand: logged once per value */
@@ -1827,12 +1785,11 @@ static void display_state(DWORD st) {
     int prev = g_display; g_display = (int)st;
     dlog(L"display state: %d -> %d", prev, st);
     if (st == 0 && prev != 0) {
-        kblr_prepare_sleep();
         int r = backlight(0);  /* Modern Standby starts when the screen turns off: don't leave the keyboard lit */
         if (r == 0) { g_lastSet = g_lastSeen = 0; klog(L"screen off: backlight off"); show_status(0); }
         else { g_lastSeen = -1; klog(L"screen off: set off FAILED (%d, err=%lu)", r, g_lastErr); show_status(r); }
         if (g_debug) { int rb = backlight(-1); dlog(L"screen-off readback: %d, raw=%ls", rb, g_raw); }
-    } else if (st == 1 && prev == 0) { kblr_restore(); wake_event(L"screen on", 2000); }
+    } else if (st == 1 && prev == 0) wake_event(L"screen on", 2000);
 }
 
 /* ---------- window ---------- */
@@ -2049,7 +2006,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     case WM_CLOSE: ShowWindow(h, SW_HIDE); return 0;
-    case WM_DESTROY: dlog(L"window destroyed, exiting"); kblr_restore(); Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
+    case WM_DESTROY: dlog(L"window destroyed, exiting"); Shell_NotifyIconW(NIM_DELETE, &g_nid); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
